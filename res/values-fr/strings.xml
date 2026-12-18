@@ -27,7 +27,7 @@
     <string name="quick_look_widget_calendar_yesterday">Yesterday</string>
     <string name="quick_look_widget_calendar_no_title">(No title event)</string>
     <!-- Battery -->
-    <string name="battery_widget">Battery</string>
+    <string name="battery_widget">Batterie</string>
     <string name="full_charge">Charged</string>
     <string name="charging">Charging</string>
     <string name="minutes_left">%1$d min left</string>
@@ -67,8 +67,8 @@
     <string name="total_silence">Total Silence</string>
     <string name="auto_rotate">Auto Rotate</string>
     <string name="ringer_normal">Ringer</string>
-    <string name="ringer_vibrate">Vibrate</string>
-    <string name="ringer_silent">Silent</string>
+    <string name="ringer_vibrate">Vibreur</string>
+    <string name="ringer_silent">Silencieux</string>
     <string name="ringer_unknown">Inconnu</string>
     <string name="mobile_data">Mobile Data</string>
     <string name="label_year_progress">Year Progress</string>
@@ -87,7 +87,7 @@
     <string name="ql_show_date">Show date</string>
     <string name="ql_show_date_desc">Show date on the top line</string>
     <string name="ql_date_format">Date format</string>
-    <string name="ql_date_default">Default</string>
+    <string name="ql_date_default">Par défaut</string>
     <string name="ql_date_short">Short (Mon, Jan 1)</string>
     <string name="ql_date_full">Full (Monday, January 1, 2026)</string>
     <string name="ql_cal_lookahead">Calendar lookahead</string>
@@ -101,7 +101,7 @@
     <string name="ql_source_calendar_desc">Show upcoming events</string>
     <string name="ql_source_media">Media</string>
     <string name="ql_source_media_desc">Show now playing info</string>
-    <string name="ql_source_battery">Battery</string>
+    <string name="ql_source_battery">Batterie</string>
     <string name="ql_source_battery_desc">Show charging status</string>
     <string name="ql_source_weather">Weather</string>
     <string name="ql_source_weather_desc">Show current conditions</string>
