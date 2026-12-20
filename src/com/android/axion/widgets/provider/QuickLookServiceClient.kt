@@ -42,8 +42,9 @@ class QuickLookServiceClient @Inject constructor(@ApplicationContext private val
     private val SERVICE_ACTION = "com.android.axion.quicklook.SERVICE"
     private val SERVICE_PACKAGE = "com.android.axion.quicklook"
 
-    private var service: IAxQuickLookService? = null
-    private var bound = false
+    @Volatile private var service: IAxQuickLookService? = null
+    @Volatile private var bound = false
+    @Volatile private var shouldBind = false
 
     private val _targetsFlow = MutableStateFlow<List<QuickLookTarget>>(emptyList())
 
@@ -117,45 +118,63 @@ class QuickLookServiceClient @Inject constructor(@ApplicationContext private val
             }
         }
 
-    private val connection =
+    private val connection: ServiceConnection =
         object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                service = IAxQuickLookService.Stub.asInterface(binder)
-                service?.registerCallback(callback)
-                val initial = service?.currentTargets
-                if (initial != null) {
-                    _targetsFlow.value = initial.toList()
+                if (!shouldBind) {
+                    unbind()
+                    return
                 }
-                runCatching { service?.requestUpdate() }
+                val svc = IAxQuickLookService.Stub.asInterface(binder)
+                service = svc
+                runCatching {
+                    svc?.registerCallback(callback)
+                    svc?.currentTargets?.let { _targetsFlow.value = it.toList() }
+                    svc?.requestUpdate()
+                }
                 this.logger("AxQuickLook service connected")
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 service = null
-                this.logger("AxQuickLook service disconnected, rebinding...")
-                bind()
+                this.logger("AxQuickLook service disconnected")
             }
 
             override fun onBindingDied(name: ComponentName?) {
                 service = null
-                bound = false
-                this.logger("AxQuickLook binding died, rebinding...")
-                bind()
+                if (bound) {
+                    runCatching { context.unbindService(connection) }
+                    bound = false
+                }
+                if (shouldBind) {
+                    this.logger("AxQuickLook binding died, rebinding...")
+                    bind()
+                }
             }
         }
 
+    @Synchronized
     fun bind() {
+        shouldBind = true
         if (bound) return
         val intent = Intent(SERVICE_ACTION).apply { setPackage(SERVICE_PACKAGE) }
-        bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        bound =
+            runCatching { context.bindService(intent, connection, Context.BIND_AUTO_CREATE) }
+                .getOrDefault(false)
         this.logger("AxQuickLook bind attempt: $bound")
     }
 
+    @Synchronized
     fun unbind() {
-        if (!bound) return
-        service?.unregisterCallback(callback)
-        context.unbindService(connection)
+        shouldBind = false
+        val svc = service
         service = null
-        bound = false
+        if (svc != null) {
+            runCatching { svc.unregisterCallback(callback) }
+        }
+        if (bound) {
+            runCatching { context.unbindService(connection) }
+            bound = false
+        }
     }
 }

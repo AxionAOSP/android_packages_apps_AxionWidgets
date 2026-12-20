@@ -15,10 +15,10 @@
 package com.android.axion.widgets.utils
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 class Tracker private constructor() : SafeCloseable {
 
+    private val lock = Any()
     private val closeables = mutableListOf<SafeCloseable>()
     private var closed = false
 
@@ -32,55 +32,47 @@ class Tracker private constructor() : SafeCloseable {
         }
 
         fun destroy() {
-            INSTANCE?.close()
-            INSTANCE = null
+            val inst = synchronized(this) { INSTANCE.also { INSTANCE = null } }
+            inst?.close()
         }
     }
 
     fun addCloseable(closeable: SafeCloseable) {
-        scope?.launch {
-            if (closed) {
-                closeable.close()
-                logger(
-                    "Closed immediately -> ${closeable::class.simpleName}@${closeable.hashCode()}"
-                )
-            } else {
-                closeables.add(closeable)
-                logger("Adding closeable -> ${closeable::class.simpleName}@${closeable.hashCode()}")
-                logger(
-                    "Total closeables now -> ${closeables.size}: ${closeables.joinToString { it::class.simpleName + "@" + it.hashCode() }}"
-                )
+        val closeNow =
+            synchronized(lock) {
+                if (closed) {
+                    true
+                } else {
+                    closeables.add(closeable)
+                    false
+                }
             }
+        if (closeNow) {
+            runCatching { closeable.close() }
         }
     }
 
     fun removeCloseable(closeable: SafeCloseable) {
-        scope?.launch {
-            if (closeables.remove(closeable)) {
-                closeable.close()
-                logger(
-                    "Removed closeable -> ${closeable::class.simpleName}@${closeable.hashCode()}"
-                )
-                logger("All closeables cleared. Total now -> ${closeables.size}")
-            }
+        val removed = synchronized(lock) { closeables.remove(closeable) }
+        if (removed) {
+            runCatching { closeable.close() }
         }
     }
 
     override fun close() {
-        closed = true
-        for (i in closeables.size - 1 downTo 0) {
-            val item = closeables[i]
+        val snapshot: List<SafeCloseable>
+        synchronized(lock) {
+            closed = true
+            snapshot = closeables.asReversed().toList()
+            closeables.clear()
+        }
+        for (item in snapshot) {
             runCatching { item.close() }
-                .onSuccess { logger("Closed -> ${item::class.simpleName}@${item.hashCode()}") }
                 .onFailure {
                     logger(
                         "Failed to close -> ${item::class.simpleName}@${item.hashCode()} : ${it.message}"
                     )
                 }
         }
-        closeables.clear()
-        logger("All closeables cleared. Total now -> ${closeables.size}")
-        INSTANCE = null
-        logger("Tracker instance reset! goodbye world!")
     }
 }

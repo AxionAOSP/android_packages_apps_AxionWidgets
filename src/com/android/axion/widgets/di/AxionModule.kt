@@ -30,10 +30,9 @@ import com.android.axion.widgets.provider.QuickLookServiceClient
 import com.android.axion.widgets.provider.UsageStatsProvider
 import com.android.axion.widgets.quicklook.MessageProvider
 import com.android.axion.widgets.quicklook.QuickLookWidgetInteractor
-import dagger.BindsInstance
-import dagger.Component
 import dagger.Module
 import dagger.Provides
+import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
@@ -143,8 +142,8 @@ object TileModule {
     ): TileRepository = TileRepository(context, scope, bridge)
 }
 
-@Singleton
-@Component(modules = [AxionModule::class, CoroutineScopeModule::class, TileModule::class])
+@EntryPoint
+@InstallIn(SingletonComponent::class)
 interface AxionAppComponent {
 
     fun quickLookWidgetInteractor(): QuickLookWidgetInteractor
@@ -162,11 +161,6 @@ interface AxionAppComponent {
     fun pedometerProvider(): PedometerProvider
 
     fun compassProvider(): CompassProvider
-
-    @Component.Factory
-    interface Factory {
-        fun create(@BindsInstance @ApplicationContext context: Context): AxionAppComponent
-    }
 }
 
 @Qualifier @Retention(BINARY) annotation class MainScope

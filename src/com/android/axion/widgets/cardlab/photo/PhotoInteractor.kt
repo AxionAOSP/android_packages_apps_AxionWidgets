@@ -126,9 +126,38 @@ class PhotoInteractor(internal val context: Context) {
     fun loadGrayscalePref(appWidgetId: Int): Boolean =
         prefs.getBoolean("grayscale_$appWidgetId", false)
 
-    fun loadBitmapFromUri(uri: Uri): Bitmap? =
+    fun loadBitmapFromUri(uri: Uri, maxDim: Int = 1024): Bitmap? =
         try {
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                null
+            } else {
+                var sampleSize = 1
+                while (
+                    bounds.outWidth / (sampleSize * 2) >= maxDim ||
+                        bounds.outHeight / (sampleSize * 2) >= maxDim
+                ) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded =
+                    context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, decodeOpts)
+                    }
+                if (decoded != null && (decoded.width > maxDim || decoded.height > maxDim)) {
+                    val ratio = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
+                    val w = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                    val h = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
+                    if (scaled !== decoded) decoded.recycle()
+                    scaled
+                } else {
+                    decoded
+                }
+            }
         } catch (_: Exception) {
             null
         }

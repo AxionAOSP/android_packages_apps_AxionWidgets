@@ -64,6 +64,11 @@ class AxRpsReceiver : AxionWidgetProvider() {
         appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        cleanup()
+    }
+
     companion object {
         private const val ACTION_PLAY = "com.android.axion.widgets.ACTION_RPS_PLAY"
         private const val PREFS_NAME = "rps_prefs"
@@ -172,6 +177,11 @@ class AxRpsReceiver : AxionWidgetProvider() {
                 "...................",
                 "...................",
             )
+
+        fun cleanup() {
+            handler.removeCallbacksAndMessages(GAME_TOKEN)
+            cachedBitmaps = arrayOfNulls(3)
+        }
 
         fun update(context: Context) {
             cachedBitmaps = arrayOfNulls(3)

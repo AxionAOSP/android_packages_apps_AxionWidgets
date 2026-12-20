@@ -77,7 +77,8 @@ class PhotoProvider @Inject constructor(@ApplicationContext private val context:
 
     private fun processWidgets(): PhotoWidgetDataList? {
         val current = interactor.getAllActiveWidgetIds()
-        if (current.isEmpty()) return null
+        nextShuffleTimes.keys.retainAll(current.toSet())
+        if (current.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
         val updates = mutableListOf<PhotoWidgetData>()
@@ -105,7 +106,13 @@ class PhotoProvider @Inject constructor(@ApplicationContext private val context:
                     val bitmap = interactor.loadBitmapFromUri(uris[pos])
                     val grayscale = interactor.loadGrayscalePref(widgetId)
                     val finalBitmap =
-                        if (grayscale) bitmap?.let { interactor.toGrayscale(it) } else bitmap
+                        if (grayscale && bitmap != null) {
+                            val gray = interactor.toGrayscale(bitmap)
+                            if (gray !== bitmap) bitmap.recycle()
+                            gray
+                        } else {
+                            bitmap
+                        }
 
                     updates.add(PhotoWidgetData(widgetId, finalBitmap, uris, grayscale))
                 }

@@ -56,6 +56,8 @@ class AxPlatformBridge @Inject constructor(context: Context) {
 
     @Volatile private var registered = false
 
+    private val retryToken = Any()
+
     private val callback =
         AxPlatformClient.StateCallback { key, state ->
             if (!_connectionFlow.value) {
@@ -64,10 +66,11 @@ class AxPlatformBridge @Inject constructor(context: Context) {
             if (key == AxPlatformClient.KEY_SUPPORTED_FEATURES || knownKeys.add(key)) {
                 _catalogVersion.value = _catalogVersion.value + 1
             }
-            getOrCreateFlow(key).tryEmit(state)
+            stateFlows[key]?.tryEmit(state)
         }
 
     private fun awaitInitialConnection(attempt: Int = 0) {
+        handler.removeCallbacksAndMessages(retryToken)
         if (client.isAvailable) {
             if (!_connectionFlow.value) {
                 _connectionFlow.value = true
@@ -76,8 +79,12 @@ class AxPlatformBridge @Inject constructor(context: Context) {
             return
         }
         if (attempt < 20) {
-            handler.postDelayed({ awaitInitialConnection(attempt + 1) }, 150L)
+            handler.postDelayed({ awaitInitialConnection(attempt + 1) }, retryToken, 150L)
         }
+    }
+
+    fun cancelPendingRetries() {
+        handler.removeCallbacksAndMessages(retryToken)
     }
 
     private fun syncAllStatesAsync() {

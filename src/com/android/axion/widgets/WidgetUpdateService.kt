@@ -25,6 +25,8 @@ import android.os.UserManager
 import com.android.axion.widgets.cardlab.AxBatteryReceiver
 import com.android.axion.widgets.cardlab.AxYearProgressReceiver
 import com.android.axion.widgets.cardlab.compass.AxCompassReceiver
+import com.android.axion.widgets.cardlab.countdown.AxCountdownReceiver
+import com.android.axion.widgets.cardlab.date.AxDateReceiver
 import com.android.axion.widgets.cardlab.media.AxMediaPlayerReceiver
 import com.android.axion.widgets.cardlab.pedometer.AxPedometerReceiver
 import com.android.axion.widgets.cardlab.photo.AxPhotoReceiver
@@ -60,8 +62,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 
 interface AxionProvider<T> {
@@ -162,6 +168,7 @@ class WidgetUpdateService : Hilt_WidgetUpdateService() {
     override fun onDestroy() {
         logger("WidgetUpdateService destroyed")
         serviceJob.cancel()
+        photoCache.clear()
         tileRepository.shutdown()
         quickLookClient.unbind()
         mediaPlayerProvider.stop()
@@ -174,6 +181,7 @@ class WidgetUpdateService : Hilt_WidgetUpdateService() {
         super.onDestroy()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startProviders() {
         serviceScope.combinedCollect(
             combinedFlow =
@@ -190,7 +198,6 @@ class WidgetUpdateService : Hilt_WidgetUpdateService() {
             val d = data ?: return@combinedCollect
             AxBatteryReceiver.update(applicationContext, d.battery)
             AxScreenTimeReceiver.update(applicationContext, d.usage)
-            AxYearProgressReceiver.update(applicationContext)
             d.photos?.let { photos ->
                 val activeIds = photos.map { it.widgetId }.toSet()
                 photoCache.keys.retainAll(activeIds)
@@ -211,34 +218,65 @@ class WidgetUpdateService : Hilt_WidgetUpdateService() {
         }
 
         serviceScope.launch {
-            tileRepository.dataFlow.distinctUntilChanged().collect { tiles ->
-                tiles?.let { tileManager.tilesFlow = it }
-            }
+            WidgetUsageManager.isProviderRequired(MediaPlayerProvider::class)
+                .flatMapLatest { required ->
+                    if (required) {
+                        mediaPlayerProvider.start()
+                        mediaPlayerProvider.dataFlow
+                            .distinctUntilChanged()
+                            .onCompletion { mediaPlayerProvider.stop() }
+                    } else {
+                        mediaPlayerProvider.stop()
+                        emptyFlow()
+                    }
+                }
+                .collect { data -> AxMediaPlayerReceiver.update(applicationContext, data) }
         }
 
         serviceScope.launch {
-            mediaPlayerProvider.dataFlow.distinctUntilChanged().collect { data ->
-                AxMediaPlayerReceiver.update(applicationContext, data)
-            }
+            WidgetUsageManager.isProviderRequired(PedometerProvider::class)
+                .flatMapLatest { required ->
+                    if (required) {
+                        pedometerProvider.start()
+                        pedometerProvider.dataFlow
+                            .distinctUntilChanged()
+                            .onCompletion { pedometerProvider.stop() }
+                    } else {
+                        pedometerProvider.stop()
+                        emptyFlow()
+                    }
+                }
+                .collect { data -> AxPedometerReceiver.update(applicationContext, data) }
         }
 
-        pedometerProvider.start()
         serviceScope.launch {
-            pedometerProvider.dataFlow.distinctUntilChanged().collect { data ->
-                AxPedometerReceiver.update(applicationContext, data)
-            }
-        }
-
-        compassProvider.start()
-        serviceScope.launch {
-            compassProvider.dataFlow.distinctUntilChanged().collect { data ->
-                AxCompassReceiver.update(applicationContext, data)
-            }
+            WidgetUsageManager.isProviderRequired(CompassProvider::class)
+                .flatMapLatest { required ->
+                    if (required) {
+                        compassProvider.start()
+                        compassProvider.dataFlow
+                            .distinctUntilChanged()
+                            .onCompletion { compassProvider.stop() }
+                    } else {
+                        compassProvider.stop()
+                        emptyFlow()
+                    }
+                }
+                .collect { data -> AxCompassReceiver.update(applicationContext, data) }
         }
 
         serviceScope.launch {
             dateProvider.dateFlow.collect {
                 quickLookDataManager.onDataUpdated()
+                if (WidgetUsageManager.isActive(AxDateReceiver::class.java)) {
+                    AxDateReceiver.update(applicationContext)
+                }
+                if (WidgetUsageManager.isActive(AxYearProgressReceiver::class.java)) {
+                    AxYearProgressReceiver.update(applicationContext)
+                }
+                if (WidgetUsageManager.isActive(AxCountdownReceiver::class.java)) {
+                    AxCountdownReceiver.update(applicationContext)
+                }
             }
         }
 

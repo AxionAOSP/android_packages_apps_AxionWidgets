@@ -66,8 +66,17 @@ constructor(
         }
         val resolved = TileRepository.specToFeature(spec)
         val shouldOptimisticFlip =
-            resolved != AxPlatformFeature.SCREENSHOT &&
-                !AxPlatformFeature.isCustomFeature(spec)
+            !AxPlatformFeature.isCustomFeature(spec) &&
+                when (resolved) {
+                    AxPlatformFeature.SCREENSHOT,
+                    AxPlatformFeature.SCREEN_RECORD,
+                    AxPlatformFeature.AOD,
+                    AxPlatformFeature.DREAM,
+                    AxPlatformFeature.USB_TETHER -> false
+                    AxPlatformFeature.VPN,
+                    AxPlatformFeature.CAST -> current.isActive
+                    else -> true
+                }
         repository.toggle(spec)
         if (shouldOptimisticFlip) {
             val updated =

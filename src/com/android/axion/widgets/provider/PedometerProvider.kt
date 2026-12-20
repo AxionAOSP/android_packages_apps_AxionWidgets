@@ -22,6 +22,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.PowerManager
 import android.os.SystemClock
 import com.android.axion.widgets.AxionApp
 import com.android.axion.widgets.AxionProvider
@@ -44,6 +45,7 @@ class PedometerProvider @Inject constructor(@ApplicationContext private val cont
     override val dataFlow: Flow<PedometerData?> = _data
 
     private var registered = false
+    private var receiverRegistered = false
     private var lastPersistTime = 0L
 
     private val screenReceiver =
@@ -56,6 +58,7 @@ class PedometerProvider @Inject constructor(@ApplicationContext private val cont
             }
         }
 
+    @Synchronized
     fun start() {
         if (stepSensor == null) return
 
@@ -65,26 +68,37 @@ class PedometerProvider @Inject constructor(@ApplicationContext private val cont
             _data.value = PedometerData(persistedSteps)
         }
 
-        registerSensor()
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }
-        context.registerReceiver(screenReceiver, filter)
+        if (context.getSystemService(PowerManager::class.java)?.isInteractive != false) {
+            registerSensor()
+        }
+        if (!receiverRegistered) {
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+            context.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+        }
     }
 
+    @Synchronized
     fun stop() {
         unregisterSensor()
-        runCatching { context.unregisterReceiver(screenReceiver) }
+        if (receiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            receiverRegistered = false
+        }
     }
 
+    @Synchronized
     private fun registerSensor() {
         if (registered || stepSensor == null) return
         sensorManager?.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL)
         registered = true
     }
 
+    @Synchronized
     private fun unregisterSensor() {
         if (!registered) return
         sensorManager?.unregisterListener(this)

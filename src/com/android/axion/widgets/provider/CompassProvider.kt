@@ -22,6 +22,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.PowerManager
 import com.android.axion.widgets.AxionApp
 import com.android.axion.widgets.AxionProvider
 import com.android.axion.widgets.data.CompassData
@@ -32,6 +33,7 @@ import javax.inject.Singleton
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.sample
@@ -55,6 +57,8 @@ constructor(
     private val orientationAngles = FloatArray(3)
     private var lastAzimuth = -999f
     private var registered = false
+    private var receiverRegistered = false
+    private var sampleJob: Job? = null
 
     private val screenReceiver =
         object : BroadcastReceiver() {
@@ -67,30 +71,46 @@ constructor(
         }
 
     @OptIn(FlowPreview::class)
+    @Synchronized
     fun start() {
         if (rotationSensor == null) return
-        registerSensor()
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }
-        context.registerReceiver(screenReceiver, filter)
-
-        scope.launch { _rawAzimuth.sample(333).collect { data -> _data.value = data } }
+        if (context.getSystemService(PowerManager::class.java)?.isInteractive != false) {
+            registerSensor()
+        }
+        if (!receiverRegistered) {
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+            context.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+        }
+        if (sampleJob?.isActive != true) {
+            sampleJob =
+                scope.launch { _rawAzimuth.sample(333).collect { data -> _data.value = data } }
+        }
     }
 
+    @Synchronized
     fun stop() {
+        sampleJob?.cancel()
+        sampleJob = null
         unregisterSensor()
-        runCatching { context.unregisterReceiver(screenReceiver) }
+        if (receiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            receiverRegistered = false
+        }
     }
 
+    @Synchronized
     private fun registerSensor() {
         if (registered || rotationSensor == null) return
         sensorManager?.registerListener(this, rotationSensor, 200_000)
         registered = true
     }
 
+    @Synchronized
     private fun unregisterSensor() {
         if (!registered) return
         sensorManager?.unregisterListener(this)

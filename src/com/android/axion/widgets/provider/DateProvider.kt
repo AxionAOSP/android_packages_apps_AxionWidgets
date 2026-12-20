@@ -35,7 +35,7 @@ class DateProvider(private val context: Context) {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
-        context.registerReceiver(receiver, filter)
-        awaitClose { context.unregisterReceiver(receiver) }
+        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        awaitClose { runCatching { context.unregisterReceiver(receiver) } }
     }
 }

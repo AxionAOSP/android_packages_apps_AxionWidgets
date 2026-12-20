@@ -81,10 +81,23 @@ constructor(
         }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var started = false
 
-    init {
-        sessionManager?.addOnActiveSessionsChangedListener(sessionsListener, null, mainHandler)
-        updateActiveSession(sessionManager?.getActiveSessions(null) ?: emptyList())
+    @Synchronized
+    fun start() {
+        if (started) return
+        started = true
+        mainHandler.post {
+            if (!started) return@post
+            runCatching {
+                sessionManager?.addOnActiveSessionsChangedListener(
+                    sessionsListener,
+                    null,
+                    mainHandler,
+                )
+                updateActiveSession(sessionManager?.getActiveSessions(null) ?: emptyList())
+            }
+        }
     }
 
     private fun updateActiveSession(controllers: List<MediaController>) {
@@ -185,10 +198,15 @@ constructor(
         activeController?.transportControls?.skipToPrevious()
     }
 
+    @Synchronized
     fun stop() {
-        sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
-        detachController()
-        _data.value = null
+        if (!started) return
+        started = false
+        mainHandler.post {
+            runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+            detachController()
+            _data.value = null
+        }
     }
 
     val lastPlayedPackage: String?

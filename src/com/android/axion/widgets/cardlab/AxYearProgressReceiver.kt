@@ -87,7 +87,7 @@ class AxYearProgressReceiver : AxionWidgetProvider() {
             val res = ctx.resources
             val dm = res.displayMetrics
 
-            val scale = 3f
+            val scale = 2f
 
             val dotSizeDp = 3.5f
             val gapDp = 3f

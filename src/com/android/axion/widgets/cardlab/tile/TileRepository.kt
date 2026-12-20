@@ -32,6 +32,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -73,7 +74,7 @@ constructor(
 
     private val _tileStates = MutableStateFlow<Map<String, TileStateInfo>>(emptyMap())
     private val _widgetVersion = MutableStateFlow(0)
-    private val observedFeatures = ConcurrentHashMap.newKeySet<String>()
+    private val featureJobs = ConcurrentHashMap<String, Job>()
     private var activeCustomSpecs: Set<String> = emptySet()
     private var screenReceiverRegistered = false
 
@@ -106,6 +107,10 @@ constructor(
 
     @Synchronized
     fun shutdown() {
+        bridge.cancelPendingRetries()
+        featureJobs.values.forEach { it.cancel() }
+        featureJobs.clear()
+        _tileStates.value = emptyMap()
         if (activeCustomSpecs.isNotEmpty()) {
             activeCustomSpecs = emptySet()
             bridge.setTilesListening(emptyArray(), false)
@@ -116,9 +121,18 @@ constructor(
         }
     }
 
+    @Synchronized
     fun refreshActiveWidgets() {
         val widgetIds = WidgetPrefs.getAllWidgetIds(context)
         val activeSpecs = widgetIds.mapNotNull { WidgetPrefs.getWidgetAction(context, it) }.toSet()
+        val activeFeatures = activeSpecs.mapNotNull { specToFeature(it) }.toSet()
+
+        val staleFeatures = featureJobs.keys.filter { it !in activeFeatures }
+        if (staleFeatures.isNotEmpty()) {
+            staleFeatures.forEach { feature -> featureJobs.remove(feature)?.cancel() }
+            _tileStates.update { current -> current - staleFeatures.toSet() }
+        }
+
         activeSpecs.forEach { spec -> observeSpec(spec) }
         val customSpecs = activeSpecs.filter { AxPlatformFeature.isCustomFeature(it) }.toSet()
         syncCustomSpecsLifecycle(customSpecs)
@@ -145,7 +159,7 @@ constructor(
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_SCREEN_OFF)
                 }
-            context.registerReceiver(screenReceiver, filter)
+            context.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             screenReceiverRegistered = true
         }
         val interactive =
@@ -170,12 +184,13 @@ constructor(
 
     private fun observeSpec(spec: String) {
         val feature = specToFeature(spec) ?: return
-        if (!observedFeatures.add(feature)) return
-        scope.launch {
-            bridge.stateFlow(feature).collect { state ->
-                if (state.isEmpty) return@collect
-                val info = parseFeatureState(feature, state)
-                _tileStates.update { current -> current + (feature to info) }
+        featureJobs.computeIfAbsent(feature) {
+            scope.launch {
+                bridge.stateFlow(feature).collect { state ->
+                    if (state.isEmpty) return@collect
+                    val info = parseFeatureState(feature, state)
+                    _tileStates.update { current -> current + (feature to info) }
+                }
             }
         }
     }

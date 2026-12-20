@@ -20,7 +20,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.util.Log
 import com.android.axion.widgets.di.AxionAppComponent
-import com.android.axion.widgets.di.DaggerAxionAppComponent
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 
 @HiltAndroidApp(Application::class)
@@ -28,13 +28,12 @@ class AxionApp : Hilt_AxionApp() {
 
     private val TAG = "AxionApp"
 
-    lateinit var appComponent: AxionAppComponent
-        private set
+    val appComponent: AxionAppComponent
+        get() = EntryPointAccessors.fromApplication(this, AxionAppComponent::class.java)
 
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "Application created")
-        appComponent = DaggerAxionAppComponent.factory().create(this)
         startWidgetUpdateService()
     }
 

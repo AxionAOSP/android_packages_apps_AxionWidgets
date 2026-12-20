@@ -64,6 +64,11 @@ class AxBottleSpinnerReceiver : AxionWidgetProvider() {
         appWidgetManager.updateAppWidget(appWidgetId, buildViews(context))
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        cleanup()
+    }
+
     companion object {
         private const val ACTION_SPIN = "com.android.axion.widgets.ACTION_BOTTLE_SPIN"
         private const val PREFS_NAME = "bottle_spinner_prefs"
@@ -100,6 +105,11 @@ class AxBottleSpinnerReceiver : AxionWidgetProvider() {
         @Volatile private var currentAngle = 0f
         private var cachedBitmap: Bitmap? = null
         private var cachedColor = 0
+
+        fun cleanup() {
+            handler.removeCallbacksAndMessages(SPIN_TOKEN)
+            cachedBitmap = null
+        }
 
         fun update(context: Context) {
             cachedBitmap = null
