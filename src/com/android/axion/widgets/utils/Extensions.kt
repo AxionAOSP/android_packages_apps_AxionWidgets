@@ -14,12 +14,17 @@
 
 package com.android.axion.widgets.utils
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.SystemProperties
+import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -46,6 +51,65 @@ fun RemoteViews.setIconOrHide(viewId: Int, bitmap: Bitmap?) {
     } else {
         setViewVisibility(viewId, View.GONE)
     }
+}
+
+fun Context.clockPendingIntent(requestCode: Int = 0, fallback: Intent? = null): PendingIntent? {
+    val alarmsIntent =
+        Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val target =
+        when {
+            packageManager.resolveActivity(alarmsIntent, 0) != null -> alarmsIntent
+            else ->
+                packageManager.getLaunchIntentForPackage("com.android.deskclock")
+                    ?: packageManager.getLaunchIntentForPackage("com.google.android.deskclock")
+                    ?: fallback
+        } ?: return null
+    target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return PendingIntent.getActivity(
+        this,
+        requestCode,
+        target,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+fun Context.calendarPendingIntent(requestCode: Int = 0): PendingIntent? {
+    val timeUri =
+        ContentUris.withAppendedId(
+            CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(),
+            System.currentTimeMillis(),
+        )
+    val viewIntent = Intent(Intent.ACTION_VIEW, timeUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val categoryIntent =
+        Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_APP_CALENDAR)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val target =
+        when {
+            packageManager.resolveActivity(viewIntent, 0) != null -> viewIntent
+            packageManager.resolveActivity(categoryIntent, 0) != null -> categoryIntent
+            else -> null
+        } ?: return null
+    return PendingIntent.getActivity(
+        this,
+        requestCode,
+        target,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+fun Context.widgetConfigPendingIntent(widgetId: Int, activityClass: Class<*>): PendingIntent {
+    val intent =
+        Intent(this, activityClass).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+    return PendingIntent.getActivity(
+        this,
+        widgetId,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 }
 
 inline fun <reified T> T.logger(msg: String) {

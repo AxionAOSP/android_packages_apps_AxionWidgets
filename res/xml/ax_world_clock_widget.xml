@@ -12,4 +12,4 @@
     android:widgetCategory="home_screen"
     android:resizeMode="horizontal|vertical"
     android:configure="com.android.axion.widgets.cardlab.clock.WorldClockConfigureActivity"
-    android:widgetFeatures="reconfigurable" />
+    android:widgetFeatures="reconfigurable|configuration_optional" />

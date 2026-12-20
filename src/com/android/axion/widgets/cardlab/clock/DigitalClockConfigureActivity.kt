@@ -273,6 +273,14 @@ private fun DigitalClockConfigScreen(
                     onClick = { selectedBg = ClockBackground.TRANSPARENT }
                 )
             }
+            item {
+                Button(
+                    onClick = { onSave(selectedBg) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.save_changes))
+                }
+            }
         }
     }
 }

@@ -23,6 +23,7 @@ import com.android.axion.widgets.AxionWidgetProvider
 import com.android.axion.widgets.R
 import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.provider.AodState
+import com.android.axion.widgets.utils.calendarPendingIntent
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -74,6 +75,10 @@ class AxYearProgressReceiver : AxionWidgetProvider() {
                     val totalDays = d.lengthOfYear()
                     val labelText = "YEAR PROGRESS - $dayOfYear/$totalDays DAYS"
                     setTextViewText(R.id.year_progress_label, labelText)
+
+                    ctx.calendarPendingIntent()?.let { pi ->
+                        setOnClickPendingIntent(R.id.year_progress_container, pi)
+                    }
                 }
             }
         }

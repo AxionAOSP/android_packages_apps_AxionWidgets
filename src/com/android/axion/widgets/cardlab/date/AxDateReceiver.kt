@@ -14,9 +14,7 @@
 
 package com.android.axion.widgets.cardlab.date
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -26,6 +24,7 @@ import com.android.axion.widgets.AxionWidgetProvider
 import com.android.axion.widgets.R
 import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.provider.AodState
+import com.android.axion.widgets.utils.calendarPendingIntent
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -96,23 +95,9 @@ class AxDateReceiver : AxionWidgetProvider() {
                 views.setTextViewText(R.id.date_event_time, "")
             }
 
-            val calendarIntent =
-                Intent(Intent.ACTION_VIEW).apply {
-                    data =
-                        ContentUris.withAppendedId(
-                            CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(),
-                            System.currentTimeMillis(),
-                        )
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            val pendingIntent =
-                PendingIntent.getActivity(
-                    context,
-                    0,
-                    calendarIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            views.setOnClickPendingIntent(R.id.date_root, pendingIntent)
+            context.calendarPendingIntent()?.let { pi ->
+                views.setOnClickPendingIntent(R.id.date_root, pi)
+            }
 
             if (AodState.isAod) {
                 views.setInt(R.id.date_root, "setBackgroundResource", R.drawable.bg_widget_card_aod)

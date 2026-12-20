@@ -16,6 +16,7 @@ package com.android.axion.widgets.cardlab.clock
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.TimeZone
 
 data class WorldClockConfig(val timezoneId: String, val cityName: String)
 
@@ -35,6 +36,17 @@ object WorldClockPrefs {
         val tz = prefs.getString("$widgetId$SUFFIX_TZ", null) ?: return null
         val city = prefs.getString("$widgetId$SUFFIX_CITY", tz) ?: tz
         return WorldClockConfig(tz, city)
+    }
+
+    fun getOrDefault(context: Context, widgetId: Int): WorldClockConfig {
+        get(context, widgetId)?.let { return it }
+        val tz = TimeZone.getDefault()
+        val city =
+            tz.id
+                .substringAfterLast("/")
+                .replace("_", " ")
+                .ifBlank { tz.displayName }
+        return WorldClockConfig(tz.id, city)
     }
 
     fun set(context: Context, widgetId: Int, config: WorldClockConfig) {

@@ -24,6 +24,7 @@ import com.android.axion.widgets.AxionWidgetProvider
 import com.android.axion.widgets.R
 import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.provider.AodState
+import com.android.axion.widgets.utils.widgetConfigPendingIntent
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -64,7 +65,7 @@ class AxCountdownReceiver : AxionWidgetProvider() {
         val days = computeDaysRemaining(config.targetDateMillis)
         appWidgetManager.updateAppWidget(
             appWidgetId,
-            buildViews(context, config.eventName, days, config.targetDateMillis),
+            buildViews(context, appWidgetId, config.eventName, days, config.targetDateMillis),
         )
     }
 
@@ -80,19 +81,22 @@ class AxCountdownReceiver : AxionWidgetProvider() {
             doForAllWidgets(context, AxCountdownReceiver::class.java) { widgetId ->
                 val config = CountdownPrefs.get(context, widgetId) ?: return@doForAllWidgets
                 val days = computeDaysRemaining(config.targetDateMillis)
-                val views = buildViews(context, config.eventName, days, config.targetDateMillis)
+                val views =
+                    buildViews(context, widgetId, config.eventName, days, config.targetDateMillis)
                 AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
             }
         }
 
         fun updateWidget(context: Context, widgetId: Int, config: CountdownConfig) {
             val days = computeDaysRemaining(config.targetDateMillis)
-            val views = buildViews(context, config.eventName, days, config.targetDateMillis)
+            val views =
+                buildViews(context, widgetId, config.eventName, days, config.targetDateMillis)
             AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
         }
 
         private fun buildViews(
             context: Context,
+            widgetId: Int,
             eventName: String,
             daysRemaining: Long,
             targetDateMillis: Long,
@@ -123,6 +127,13 @@ class AxCountdownReceiver : AxionWidgetProvider() {
                 views.setTextColor(R.id.countdown_event_name, textColor)
                 views.setTextColor(R.id.countdown_target_date, textColor)
             }
+            views.setOnClickPendingIntent(
+                R.id.countdown_root,
+                context.widgetConfigPendingIntent(
+                    widgetId,
+                    CountdownConfigureActivity::class.java,
+                ),
+            )
             return views
         }
 

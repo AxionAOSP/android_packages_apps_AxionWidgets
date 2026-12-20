@@ -17,6 +17,7 @@
         android:fontFamily="nothingdot57"
         android:includeFontPadding="false"
         android:singleLine="true"
+        android:text="UTC"
         android:textColor="@color/battery_device_primary_color"
         android:textSize="12sp" />
 

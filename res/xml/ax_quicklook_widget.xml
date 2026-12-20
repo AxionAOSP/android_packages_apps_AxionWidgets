@@ -12,5 +12,4 @@
     android:minResizeHeight="40dp"
     android:resizeMode="horizontal|vertical"
     android:configure="com.android.axion.widgets.SettingsActivity"
-    android:widgetFeatures="reconfigurable" 
-    />
+    android:widgetFeatures="reconfigurable|configuration_optional" />

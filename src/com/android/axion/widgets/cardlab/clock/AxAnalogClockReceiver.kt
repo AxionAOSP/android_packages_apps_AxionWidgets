@@ -14,10 +14,8 @@
 
 package com.android.axion.widgets.cardlab.clock
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.widget.RemoteViews
@@ -25,6 +23,7 @@ import com.android.axion.widgets.AxionWidgetProvider
 import com.android.axion.widgets.R
 import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.provider.AodState
+import com.android.axion.widgets.utils.clockPendingIntent
 
 class AxAnalogClockReceiver : AxionWidgetProvider() {
 
@@ -85,18 +84,9 @@ class AxAnalogClockReceiver : AxionWidgetProvider() {
                 Icon.createWithResource(context, minute),
             )
 
-            val intent =
-                Intent("android.intent.action.SHOW_ALARMS").apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            val pi =
-                PendingIntent.getActivity(
-                    context,
-                    0,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            views.setOnClickPendingIntent(R.id.analog_clock_root, pi)
+            context.clockPendingIntent()?.let { pi ->
+                views.setOnClickPendingIntent(R.id.analog_clock_root, pi)
+            }
 
             return views
         }

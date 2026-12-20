@@ -16,6 +16,7 @@ package com.android.axion.widgets.cardlab.clock
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.RemoteViews
@@ -23,6 +24,8 @@ import com.android.axion.widgets.AxionWidgetProvider
 import com.android.axion.widgets.R
 import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.provider.AodState
+import com.android.axion.widgets.utils.clockPendingIntent
+import com.android.axion.widgets.utils.widgetConfigPendingIntent
 
 class AxWorldClockReceiver : AxionWidgetProvider() {
 
@@ -44,8 +47,12 @@ class AxWorldClockReceiver : AxionWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val config = WorldClockPrefs.get(context, appWidgetId) ?: return
-        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, config))
+        val configured = WorldClockPrefs.get(context, appWidgetId)
+        val config = configured ?: WorldClockPrefs.getOrDefault(context, appWidgetId)
+        appWidgetManager.updateAppWidget(
+            appWidgetId,
+            buildViews(context, appWidgetId, config, configured != null),
+        )
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -56,18 +63,27 @@ class AxWorldClockReceiver : AxionWidgetProvider() {
     companion object {
         fun update(context: Context) {
             doForAllWidgets(context, AxWorldClockReceiver::class.java) { widgetId ->
-                val config = WorldClockPrefs.get(context, widgetId) ?: return@doForAllWidgets
+                val configured = WorldClockPrefs.get(context, widgetId)
+                val config = configured ?: WorldClockPrefs.getOrDefault(context, widgetId)
                 AppWidgetManager.getInstance(context)
-                    .updateAppWidget(widgetId, buildViews(context, config))
+                    .updateAppWidget(
+                        widgetId,
+                        buildViews(context, widgetId, config, configured != null),
+                    )
             }
         }
 
         fun updateWidget(context: Context, widgetId: Int, config: WorldClockConfig) {
             AppWidgetManager.getInstance(context)
-                .updateAppWidget(widgetId, buildViews(context, config))
+                .updateAppWidget(widgetId, buildViews(context, widgetId, config, true))
         }
 
-        private fun buildViews(context: Context, config: WorldClockConfig): RemoteViews {
+        private fun buildViews(
+            context: Context,
+            widgetId: Int,
+            config: WorldClockConfig,
+            isConfigured: Boolean,
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_world_clock)
             views.setTextViewText(R.id.world_clock_city, config.cityName.uppercase())
             views.setString(R.id.world_clock_time, "setTimeZone", config.timezoneId)
@@ -95,6 +111,23 @@ class AxWorldClockReceiver : AxionWidgetProvider() {
                     context.getColor(R.color.battery_device_primary_color),
                 )
             }
+
+            val configFallback =
+                Intent(context, WorldClockConfigureActivity::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+            val clickPi =
+                if (!isConfigured) {
+                    context.widgetConfigPendingIntent(
+                        widgetId,
+                        WorldClockConfigureActivity::class.java,
+                    )
+                } else {
+                    context.clockPendingIntent(widgetId, configFallback)
+                }
+            clickPi?.let { views.setOnClickPendingIntent(R.id.world_clock_root, it) }
+
             return views
         }
     }

@@ -25,6 +25,7 @@ import com.android.axion.widgets.WidgetUpdateService
 import com.android.axion.widgets.data.PedometerData
 import com.android.axion.widgets.provider.AodState
 import com.android.axion.widgets.provider.PedometerProvider
+import com.android.axion.widgets.utils.widgetConfigPendingIntent
 import java.text.NumberFormat
 import kotlinx.coroutines.flow.StateFlow
 
@@ -46,7 +47,7 @@ class AxPedometerReceiver : AxionWidgetProvider() {
                 (provider.dataFlow as? StateFlow)?.value
             }
         val goal = PedometerPrefs.getGoal(context, appWidgetId)
-        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, data, goal))
+        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId, data, goal))
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -60,7 +61,7 @@ class AxPedometerReceiver : AxionWidgetProvider() {
         fun update(context: Context, data: PedometerData?) {
             doForAllWidgets(context, AxPedometerReceiver::class.java) { widgetId ->
                 val goal = PedometerPrefs.getGoal(context, widgetId)
-                val views = buildViews(context, data, goal)
+                val views = buildViews(context, widgetId, data, goal)
                 AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
             }
         }
@@ -71,11 +72,16 @@ class AxPedometerReceiver : AxionWidgetProvider() {
                     (provider.dataFlow as? StateFlow)?.value
                 }
             val goal = PedometerPrefs.getGoal(context, widgetId)
-            val views = buildViews(context, data, goal)
+            val views = buildViews(context, widgetId, data, goal)
             AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
         }
 
-        private fun buildViews(context: Context, data: PedometerData?, goal: Int): RemoteViews {
+        private fun buildViews(
+            context: Context,
+            widgetId: Int,
+            data: PedometerData?,
+            goal: Int,
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_pedometer)
             val steps = data?.steps ?: 0
             val aod = AodState.isAod
@@ -118,6 +124,13 @@ class AxPedometerReceiver : AxionWidgetProvider() {
                 views.setTextColor(R.id.pedometer_steps_label, textColor)
                 views.setTextColor(R.id.pedometer_goal, textColor)
             }
+            views.setOnClickPendingIntent(
+                R.id.pedometer_root,
+                context.widgetConfigPendingIntent(
+                    widgetId,
+                    PedometerConfigureActivity::class.java,
+                ),
+            )
             return views
         }
     }
