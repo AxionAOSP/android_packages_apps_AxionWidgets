@@ -27,6 +27,7 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import com.android.axion.platform.AxPlatformFeature
 import com.android.axion.widgets.R
 import com.android.axion.widgets.data.TileData
 import com.android.axion.widgets.provider.AodState
@@ -108,20 +109,37 @@ fun Context.updateWidget(widgetId: Int, data: TileData) {
         applyTileSizing(views, widgetSize, widgetId)
     }
 
+    views.setFloat(R.id.tile_view_root, "setAlpha", if (data.isAvailable) 1.0f else 0.38f)
+
     if (isRingerSlider) {
-        applyRingerSliderClickActions(views, data.widgetId)
+        if (data.isAvailable) {
+            applyRingerSliderClickActions(views, data.widgetId)
+        }
     } else {
         val pendingIntent =
-            broadcastPendingIntent(
-                requestCode = data.widgetId,
-                action = ACTION_TILE_CLICK,
-                extras = mapOf(EXTRA_WIDGET_ID to data.widgetId),
-                receiverClass = AxTileReceiver::class.java,
-            )
+            if (data.isAvailable) {
+                broadcastPendingIntent(
+                    requestCode = data.widgetId,
+                    action = ACTION_TILE_CLICK,
+                    extras = mapOf(EXTRA_WIDGET_ID to data.widgetId),
+                    receiverClass = AxTileReceiver::class.java,
+                )
+            } else {
+                null
+            }
         views.setOnClickPendingIntent(R.id.tile_view_root, pendingIntent)
     }
 
     appWidgetManager.updateAppWidget(widgetId, views)
+}
+
+private fun RemoteViews.bindTileIcon(viewId: Int, data: TileData) {
+    val icon = data.remoteIcon
+    if (icon != null) {
+        setImageViewIcon(viewId, icon)
+    } else {
+        setImageViewResource(viewId, data.iconRes)
+    }
 }
 
 private fun Context.applyTileAppearance(views: RemoteViews, data: TileData, aod: Boolean) {
@@ -133,7 +151,7 @@ private fun Context.applyTileAppearance(views: RemoteViews, data: TileData, aod:
         views.setInt(R.id.tile_bg, "setBackgroundResource", R.drawable.bg_widget_tile_aod)
         views.setBackgroundTint(R.id.tile_bg, null)
         views.setBackgroundTint(R.id.overlay_active_tile_view, null)
-        views.setImageViewResource(R.id.tile_view, data.iconRes)
+        views.bindTileIcon(R.id.tile_view, data)
         views.setInt(R.id.tile_view, "setColorFilter", Color.WHITE)
         return
     }
@@ -141,8 +159,9 @@ private fun Context.applyTileAppearance(views: RemoteViews, data: TileData, aod:
     val inactiveIconColor = getColor(R.color.battery_device_primary_color)
     val activeIconColor = getColor(R.color.device_primary_color_inverse)
     val activeBackgroundColor = getColor(R.color.tile_active)
-    val overlay = if (data.isActive) View.VISIBLE else View.GONE
-    val tile = if (data.isActive) View.GONE else View.VISIBLE
+    val active = data.isAvailable && data.isActive
+    val overlay = if (active) View.VISIBLE else View.GONE
+    val tile = if (active) View.GONE else View.VISIBLE
 
     views.setViewVisibility(R.id.overlay_active_tile_view, overlay)
     views.setViewVisibility(R.id.tile_active_view, overlay)
@@ -156,8 +175,8 @@ private fun Context.applyTileAppearance(views: RemoteViews, data: TileData, aod:
     )
     views.setBackgroundTint(R.id.tile_bg, getColor(R.color.battery_bg_color))
     views.setBackgroundTint(R.id.overlay_active_tile_view, activeBackgroundColor)
-    views.setImageViewResource(R.id.tile_view, data.iconRes)
-    views.setImageViewResource(R.id.tile_active_view, data.iconRes)
+    views.bindTileIcon(R.id.tile_view, data)
+    views.bindTileIcon(R.id.tile_active_view, data)
     views.setInt(R.id.tile_view, "setColorFilter", inactiveIconColor)
     views.setInt(R.id.tile_active_view, "setColorFilter", activeIconColor)
 }
@@ -320,9 +339,18 @@ private fun Context.applyPillSizing(
     val pillWidthPref = WidgetPrefs.getPillWidthDp(this, widgetId).toFloat()
     val cellH = pillHeight + LAUNCHER_WIDGET_PADDING
 
-    val label = data.label ?: data.spec
-    val activeLabel = data.secondaryLabel?.takeIf { it.isNotEmpty() } ?: label
-    views.setTextViewText(R.id.tile_label, label)
+    val baseLabel = data.label ?: data.spec
+    val subLabel = data.secondaryLabel?.takeIf { it.isNotEmpty() }
+    val inactiveLabel =
+        if (!data.isAvailable && subLabel != null) {
+            subLabel
+        } else if (AxPlatformFeature.isCustomFeature(data.spec) && subLabel != null) {
+            "$baseLabel · $subLabel"
+        } else {
+            baseLabel
+        }
+    val activeLabel = subLabel ?: baseLabel
+    views.setTextViewText(R.id.tile_label, inactiveLabel)
     views.setTextViewText(R.id.tile_label_active, activeLabel)
 
     if (aod) {
@@ -330,8 +358,9 @@ private fun Context.applyPillSizing(
         views.setViewVisibility(R.id.tile_label_active, View.GONE)
         views.setTextColor(R.id.tile_label, Color.WHITE)
     } else {
-        val ov = if (data.isActive) View.VISIBLE else View.GONE
-        val tl = if (data.isActive) View.GONE else View.VISIBLE
+        val active = data.isAvailable && data.isActive
+        val ov = if (active) View.VISIBLE else View.GONE
+        val tl = if (active) View.GONE else View.VISIBLE
         views.setViewVisibility(R.id.tile_label, tl)
         views.setViewVisibility(R.id.tile_label_active, ov)
         views.setTextColor(R.id.tile_label, getColor(R.color.battery_device_primary_color))
@@ -357,7 +386,8 @@ private fun Context.applyPillSizing(
     val cellMaxWidth = if (w > 0f) w else Float.MAX_VALUE
     val targetWidth =
         if (autoFit) {
-            val longer = if (activeLabel.length >= label.length) activeLabel else label
+            val longer =
+                if (activeLabel.length >= inactiveLabel.length) activeLabel else inactiveLabel
             autoFitPillWidth(longer, textSize, iconSize, cellH * PILL_PAD_START_RATIO)
                 .coerceAtMost(cellMaxWidth)
         } else {

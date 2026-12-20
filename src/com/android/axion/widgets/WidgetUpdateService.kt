@@ -162,6 +162,7 @@ class WidgetUpdateService : Hilt_WidgetUpdateService() {
     override fun onDestroy() {
         logger("WidgetUpdateService destroyed")
         serviceJob.cancel()
+        tileRepository.shutdown()
         quickLookClient.unbind()
         mediaPlayerProvider.stop()
         pedometerProvider.stop()

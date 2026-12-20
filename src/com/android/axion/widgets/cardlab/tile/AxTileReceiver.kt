@@ -75,5 +75,6 @@ class AxTileReceiver : AxionWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach { WidgetPrefs.removeWidget(context, it) }
+        TileRepository.get(context).refreshActiveWidgets()
     }
 }

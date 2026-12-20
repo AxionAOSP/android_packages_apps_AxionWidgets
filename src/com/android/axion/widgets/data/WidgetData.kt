@@ -15,6 +15,7 @@
 package com.android.axion.widgets.data
 
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.net.Uri
 
 sealed class QuickLookData {
@@ -69,6 +70,8 @@ data class TileData(
     val secondaryLabel: String? = null,
     val ringerMode: Int? = null,
     val hasVibrator: Boolean = true,
+    val isAvailable: Boolean = true,
+    val remoteIcon: Icon? = null,
 )
 
 data class UsageData(

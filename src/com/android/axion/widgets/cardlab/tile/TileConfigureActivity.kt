@@ -109,7 +109,11 @@ fun WidgetConfigScreen(
     onSizingChanged: () -> Unit,
 ) {
     val context = LocalContext.current
-    val availableTiles by tileRepository.queryAvailableTiles().collectAsState(initial = emptyList())
+    LaunchedEffect(tileRepository) {
+        tileRepository.onConfigureOpened()
+    }
+    val availableTilesFlow = remember(tileRepository) { tileRepository.queryAvailableTiles() }
+    val availableTiles by availableTilesFlow.collectAsState(initial = emptyList())
 
     AxionScaffold(
         title = stringResource(R.string.quick_settings),

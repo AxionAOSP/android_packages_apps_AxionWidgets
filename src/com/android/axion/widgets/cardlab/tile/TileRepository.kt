@@ -14,7 +14,12 @@
 
 package com.android.axion.widgets.cardlab.tile
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
+import android.os.PowerManager
 import android.os.Vibrator
 import com.android.axion.platform.AxFeatureState
 import com.android.axion.platform.AxPlatformFeature
@@ -22,9 +27,11 @@ import com.android.axion.widgets.AxionApp
 import com.android.axion.widgets.AxionProvider
 import com.android.axion.widgets.data.*
 import com.android.axion.widgets.platform.AxPlatformBridge
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -38,7 +45,25 @@ constructor(
 ) : AxionProvider<TilesData> {
 
     companion object {
-        fun specToFeature(spec: String): String? = AxPlatformFeature.resolve(spec)
+        private const val SYSUI_PKG = "com.android.systemui"
+
+        fun specToFeature(spec: String): String? =
+            if (AxPlatformFeature.isCustomFeature(spec)) spec else AxPlatformFeature.resolve(spec)
+
+        fun resolveRemoteIcon(spec: String, state: AxFeatureState?): Icon? {
+            if (state == null || TileIcons.hasIcon(spec)) return null
+            state.icon?.let { return it }
+            val sysUiRes = state.iconRes
+            if (sysUiRes != 0) {
+                return Icon.createWithResource(SYSUI_PKG, sysUiRes)
+            }
+            return null
+        }
+
+        fun isStateAvailable(state: AxFeatureState?): Boolean {
+            if (state == null || state.isEmpty) return true
+            return state.isAvailable && state.tileState != AxFeatureState.TILE_STATE_UNAVAILABLE
+        }
 
         fun get(context: Context): TileRepository {
             val app = context.applicationContext as AxionApp
@@ -47,26 +72,100 @@ constructor(
     }
 
     private val _tileStates = MutableStateFlow<Map<String, TileStateInfo>>(emptyMap())
-    private val observedFeatures = mutableSetOf<String>()
+    private val _widgetVersion = MutableStateFlow(0)
+    private val observedFeatures = ConcurrentHashMap.newKeySet<String>()
+    private var activeCustomSpecs: Set<String> = emptySet()
+    private var screenReceiverRegistered = false
+
+    private val screenReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_ON -> updateCustomListening(true)
+                    Intent.ACTION_SCREEN_OFF -> updateCustomListening(false)
+                }
+            }
+        }
 
     data class TileStateInfo(
         val isActive: Boolean = false,
+        val isAvailable: Boolean = true,
         val label: String? = null,
         val secondaryLabel: String? = null,
         val ringerMode: Int? = null,
         val hasVibrator: Boolean = true,
+        val remoteIcon: Icon? = null,
     )
 
-    override val dataFlow: Flow<TilesData?> = _tileStates.map { states -> buildActiveTiles(states) }
+    override val dataFlow: Flow<TilesData?> =
+        combine(_tileStates, _widgetVersion) { states, _ -> buildActiveTiles(states) }
 
     init {
-        startListening()
+        refreshActiveWidgets()
     }
 
-    private fun startListening() {
+    @Synchronized
+    fun shutdown() {
+        if (activeCustomSpecs.isNotEmpty()) {
+            activeCustomSpecs = emptySet()
+            bridge.setTilesListening(emptyArray(), false)
+        }
+        if (screenReceiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
+    }
+
+    fun refreshActiveWidgets() {
         val widgetIds = WidgetPrefs.getAllWidgetIds(context)
         val activeSpecs = widgetIds.mapNotNull { WidgetPrefs.getWidgetAction(context, it) }.toSet()
         activeSpecs.forEach { spec -> observeSpec(spec) }
+        val customSpecs = activeSpecs.filter { AxPlatformFeature.isCustomFeature(it) }.toSet()
+        syncCustomSpecsLifecycle(customSpecs)
+        _widgetVersion.value = _widgetVersion.value + 1
+    }
+
+    @Synchronized
+    private fun syncCustomSpecsLifecycle(customSpecs: Set<String>) {
+        val previous = activeCustomSpecs
+        activeCustomSpecs = customSpecs
+        if (customSpecs.isEmpty()) {
+            if (previous.isNotEmpty()) {
+                bridge.setTilesListening(emptyArray(), false)
+            }
+            if (screenReceiverRegistered) {
+                runCatching { context.unregisterReceiver(screenReceiver) }
+                screenReceiverRegistered = false
+            }
+            return
+        }
+        if (!screenReceiverRegistered) {
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+            context.registerReceiver(screenReceiver, filter)
+            screenReceiverRegistered = true
+        }
+        val interactive =
+            context.getSystemService(PowerManager::class.java)?.isInteractive != false
+        if (interactive && customSpecs != previous) {
+            bridge.setTilesListening(customSpecs.toTypedArray(), true)
+        } else if (!interactive && previous.isNotEmpty()) {
+            bridge.setTilesListening(emptyArray(), false)
+        }
+    }
+
+    @Synchronized
+    private fun updateCustomListening(interactive: Boolean) {
+        val specs = activeCustomSpecs
+        if (specs.isEmpty()) return
+        if (interactive) {
+            bridge.setTilesListening(specs.toTypedArray(), true)
+        } else {
+            bridge.setTilesListening(emptyArray(), false)
+        }
     }
 
     private fun observeSpec(spec: String) {
@@ -83,8 +182,10 @@ constructor(
 
     private fun parseFeatureState(feature: String, state: AxFeatureState): TileStateInfo {
         val isRingerSpec = feature == AxPlatformFeature.RINGER_MODE
+        val available = isStateAvailable(state)
         return TileStateInfo(
-            isActive = state.isActive,
+            isActive = available && state.isActive,
+            isAvailable = available,
             label = state.label,
             secondaryLabel = state.secondaryLabel,
             ringerMode =
@@ -99,11 +200,13 @@ constructor(
                 } else {
                     true
                 },
+            remoteIcon = resolveRemoteIcon(feature, state),
         )
     }
 
     fun startObservingSpec(spec: String) {
         observeSpec(spec)
+        refreshActiveWidgets()
     }
 
     private fun buildActiveTiles(states: Map<String, TileStateInfo>): TilesData {
@@ -113,7 +216,8 @@ constructor(
                 val spec = WidgetPrefs.getWidgetAction(context, widgetId) ?: return@mapNotNull null
                 val feature = specToFeature(spec)
                 val info = feature?.let { states[it] }
-                val isActive = info?.isActive == true
+                val isAvailable = info?.isAvailable ?: true
+                val isActive = isAvailable && info?.isActive == true
                 val ringerMode = info?.ringerMode
                 val hasVibrator =
                     if (TileIcons.isRingerSpec(spec)) {
@@ -132,6 +236,8 @@ constructor(
                         secondaryLabel = info?.secondaryLabel,
                         ringerMode = ringerMode,
                         hasVibrator = hasVibrator,
+                        isAvailable = isAvailable,
+                        remoteIcon = info?.remoteIcon,
                     )
             }
             .toMap()
@@ -152,20 +258,45 @@ constructor(
 
     data class AvailableTile(val spec: String, val label: String, val category: String? = null)
 
-    fun queryAvailableTiles(): Flow<List<AvailableTile>> = flow {
-        val features = bridge.getSupportedFeatures()
-        emit(
-            features.map { feature ->
-                val state = bridge.getState(feature)
-                AvailableTile(
-                    spec = feature,
-                    label =
-                        state.label ?: feature.replaceFirstChar { it.uppercase() },
-                    category = state.category ?: AxPlatformFeature.getCategory(feature),
-                )
-            }
-        )
+    fun onConfigureOpened() {
+        bridge.discoverCustomTiles()
     }
+
+    fun queryAvailableTiles(): Flow<List<AvailableTile>> =
+        combine(bridge.connectionFlow, bridge.catalogVersion) { connected, _ -> connected }
+            .map {
+                bridge.connect()
+                val features = bridge.getSupportedFeatures()
+                if (features.isEmpty()) {
+                    emptyList()
+                } else {
+                    val allStates = bridge.getAllStates()
+                    features
+                        .map { feature ->
+                            val state = allStates[feature] ?: bridge.getState(feature)
+                            val fallbackLabel =
+                                AxPlatformFeature.parseCustomComponent(feature)
+                                    ?.className
+                                    ?.substringAfterLast('.')
+                                    ?.removeSuffix("TileService")
+                                    ?.removeSuffix("Service")
+                                    ?.ifEmpty { feature }
+                                    ?: feature.replaceFirstChar { ch -> ch.uppercase() }
+                            AvailableTile(
+                                spec = feature,
+                                label = state.label?.takeIf { s -> s.isNotEmpty() } ?: fallbackLabel,
+                                category = state.category ?: AxPlatformFeature.getCategory(feature),
+                            )
+                        }
+                        .sortedWith(
+                            compareBy<AvailableTile> {
+                                if (AxPlatformFeature.isCustomFeature(it.spec)) 1 else 0
+                            }.thenBy { it.label.lowercase() }
+                        )
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 }
 
 internal fun buildTileLabel(
@@ -174,7 +305,15 @@ internal fun buildTileLabel(
     secondaryLabel: String?,
     ringerMode: Int?,
 ): String {
-    val baseLabel = label ?: spec.replaceFirstChar { it.uppercase() }
+    val fallback =
+        AxPlatformFeature.parseCustomComponent(spec)
+            ?.className
+            ?.substringAfterLast('.')
+            ?.removeSuffix("TileService")
+            ?.removeSuffix("Service")
+            ?.ifEmpty { spec }
+            ?: spec.replaceFirstChar { it.uppercase() }
+    val baseLabel = label?.takeIf { it.isNotEmpty() } ?: fallback
     return if (ringerMode != null) {
         secondaryLabel?.takeIf { it.isNotEmpty() } ?: baseLabel
     } else {

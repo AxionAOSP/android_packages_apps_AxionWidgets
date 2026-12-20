@@ -20,12 +20,17 @@ import android.os.Looper
 import android.util.Log
 import com.android.axion.platform.AxFeatureState
 import com.android.axion.platform.AxPlatformClient
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onStart
 
 @Singleton
@@ -38,18 +43,67 @@ class AxPlatformBridge @Inject constructor(context: Context) {
     private val client = AxPlatformClient.getInstance().also { it.init(context) }
     private val handler = Handler(Looper.getMainLooper())
     private val callbackExecutor = Executor { command -> handler.post(command) }
-    private val stateFlows = mutableMapOf<String, MutableSharedFlow<AxFeatureState>>()
-    private var registered = false
+    private val ioExecutor =
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "ax-widgets-platform").apply { isDaemon = true }
+        }
+    private val stateFlows = ConcurrentHashMap<String, MutableSharedFlow<AxFeatureState>>()
+    private val knownKeys = ConcurrentHashMap.newKeySet<String>()
+    private val _connectionFlow = MutableStateFlow(client.isAvailable)
+    val connectionFlow: StateFlow<Boolean> = _connectionFlow.asStateFlow()
+    private val _catalogVersion = MutableStateFlow(0)
+    val catalogVersion: StateFlow<Int> = _catalogVersion.asStateFlow()
+
+    @Volatile private var registered = false
 
     private val callback =
         AxPlatformClient.StateCallback { key, state ->
+            if (!_connectionFlow.value) {
+                _connectionFlow.value = true
+            }
+            if (key == AxPlatformClient.KEY_SUPPORTED_FEATURES || knownKeys.add(key)) {
+                _catalogVersion.value = _catalogVersion.value + 1
+            }
             getOrCreateFlow(key).tryEmit(state)
         }
 
+    private fun awaitInitialConnection(attempt: Int = 0) {
+        if (client.isAvailable) {
+            if (!_connectionFlow.value) {
+                _connectionFlow.value = true
+            }
+            syncAllStatesAsync()
+            return
+        }
+        if (attempt < 20) {
+            handler.postDelayed({ awaitInitialConnection(attempt + 1) }, 150L)
+        }
+    }
+
+    private fun syncAllStatesAsync() {
+        ioExecutor.execute {
+            if (!client.isAvailable) return@execute
+            val allStates = client.states
+            for ((k, v) in allStates) {
+                knownKeys.add(k)
+                stateFlows[k]?.tryEmit(v)
+            }
+            _catalogVersion.value = _catalogVersion.value + 1
+        }
+    }
+
+    @Synchronized
     fun connect() {
-        if (registered) return
-        client.registerCallback(callbackExecutor, callback)
+        if (registered) {
+            if (client.isAvailable && !_connectionFlow.value) {
+                _connectionFlow.value = true
+                syncAllStatesAsync()
+            }
+            return
+        }
         registered = true
+        client.registerCallback(callbackExecutor, callback)
+        awaitInitialConnection()
         Log.d(TAG, "Connected to AxPlatform service")
     }
 
@@ -63,14 +117,26 @@ class AxPlatformBridge @Inject constructor(context: Context) {
 
     fun getState(key: String): AxFeatureState = client.getState(key)
 
+    fun getAllStates(): Map<String, AxFeatureState> = client.states
+
     fun toggle(feature: String) = client.toggle(feature)
 
     fun setValue(feature: String, value: Int) = client.setValue(feature, value)
 
-    fun getSupportedFeatures(): Array<String> = client.getSupportedFeatures()
+    fun getSupportedFeatures(): Array<String> = client.supportedFeatures
+
+    fun discoverCustomTiles() {
+        connect()
+        ioExecutor.execute { client.discoverCustomTiles() }
+    }
+
+    fun setTilesListening(specs: Array<String>, listening: Boolean) {
+        val csv = if (listening && specs.isNotEmpty()) specs.joinToString(",") else ""
+        ioExecutor.execute { client.setCustomTilesListening(csv) }
+    }
 
     private fun getOrCreateFlow(key: String): MutableSharedFlow<AxFeatureState> {
-        return stateFlows.getOrPut(key) {
+        return stateFlows.computeIfAbsent(key) {
             MutableSharedFlow(
                 replay = 1,
                 extraBufferCapacity = 1,

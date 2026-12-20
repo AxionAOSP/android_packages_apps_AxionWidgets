@@ -18,6 +18,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.os.Vibrator
 import com.android.axion.platform.AxFeatureState
+import com.android.axion.platform.AxPlatformFeature
 import com.android.axion.widgets.AxionApp
 import com.android.axion.widgets.data.*
 import com.android.axion.widgets.platform.AxPlatformBridge
@@ -49,6 +50,7 @@ constructor(
     fun updateState(widgetId: Int, requestedRingerMode: Int? = null) {
         val spec = WidgetPrefs.getWidgetAction(context, widgetId) ?: return
         val current = _tilesFlow.value[widgetId] ?: createTileData(widgetId, spec)
+        if (!current.isAvailable) return
         if (TileIcons.isRingerSpec(spec)) {
             val ringerMode = targetRingerMode(requestedRingerMode, current)
             val isActive = ringerMode == AudioManager.RINGER_MODE_NORMAL
@@ -62,13 +64,19 @@ constructor(
             tilesFlow = _tilesFlow.value + (widgetId to updated)
             return
         }
-        val updated =
-            current.copy(
-                isActive = !current.isActive,
-                iconRes = getIconForTile(spec, !current.isActive),
-            )
+        val resolved = TileRepository.specToFeature(spec)
+        val shouldOptimisticFlip =
+            resolved != AxPlatformFeature.SCREENSHOT &&
+                !AxPlatformFeature.isCustomFeature(spec)
         repository.toggle(spec)
-        tilesFlow = _tilesFlow.value + (widgetId to updated)
+        if (shouldOptimisticFlip) {
+            val updated =
+                current.copy(
+                    isActive = !current.isActive,
+                    iconRes = getIconForTile(spec, !current.isActive),
+                )
+            tilesFlow = _tilesFlow.value + (widgetId to updated)
+        }
     }
 
     fun getIconForTile(spec: String, active: Boolean, ringerMode: Int? = null): Int =
@@ -107,10 +115,15 @@ constructor(
             } else {
                 null
             }
+        val isAvailable = TileRepository.isStateAvailable(state)
         val isActive =
-            ringerMode?.let { it == AudioManager.RINGER_MODE_NORMAL }
-                ?: state?.isActive
-                ?: false
+            if (!isAvailable) {
+                false
+            } else {
+                ringerMode?.let { it == AudioManager.RINGER_MODE_NORMAL }
+                    ?: state?.isActive
+                    ?: false
+            }
         return TileData(
             spec = spec,
             isActive = isActive,
@@ -120,6 +133,8 @@ constructor(
             secondaryLabel = secondaryLabel,
             ringerMode = ringerMode,
             hasVibrator = hasVibrator,
+            isAvailable = isAvailable,
+            remoteIcon = TileRepository.resolveRemoteIcon(spec, state),
         )
     }
 
